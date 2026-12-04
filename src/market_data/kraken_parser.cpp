@@ -68,7 +68,6 @@ class BookLevelSax final : public nlohmann::json_sax<json> {
         Frame& frame = stack_.back();
 
         if (frame.role == Role::BidLevel || frame.role == Role::AskLevel) {
-
             if (!frame.has_price || !frame.has_qty) {
                 return false;
             }
@@ -186,11 +185,11 @@ std::optional<BookMessage> KrakenBookParser::parse(const std::string& message) c
     json root = json::parse(message);
 
     if (!root.is_object()) {
-        throw std::runtime_error("Expected JSON object");
+        throw std::runtime_error("Expected a JSON object from Kraken");
     }
 
     if (root.value("method", std::string{}) == "subscribe" && !root.value("success", true)) {
-        throw std::runtime_error("Kraken subscription rejected: " + root.dump());
+        throw std::runtime_error("Kraken rejected the subscription: " + root.dump());
     }
 
     if (root.value("channel", std::string{}) != "book") {
@@ -212,20 +211,20 @@ std::optional<BookMessage> KrakenBookParser::parse(const std::string& message) c
     const json& data = root.at("data");
 
     if (!data.is_array() || data.size() != 1 || !data[0].is_object()) {
-        throw std::runtime_error("Expected exactly one book entry");
+        throw std::runtime_error("Expected order book data for a single trading pair");
     }
 
     const json& entry = data[0];
 
     for (const char* side : {"bids", "asks"}) {
         if (entry.contains(side) && !entry.at(side).is_array()) {
-            throw std::runtime_error(std::string("Invalid book side: ") + side);
+            throw std::runtime_error(std::string("Expected a JSON array for ") + side);
         }
     }
 
     if (message_type == BookMessageType::Snapshot &&
         (!entry.contains("bids") || !entry.contains("asks"))) {
-        throw std::runtime_error("Snapshot is missing bids or asks");
+        throw std::runtime_error("The snapshot must include both buy and sell prices");
     }
 
     const std::string symbol = entry.at("symbol").get<std::string>();
@@ -233,15 +232,16 @@ std::optional<BookMessage> KrakenBookParser::parse(const std::string& message) c
     const auto& checksum = entry.at("checksum");
     if (!checksum.is_number_unsigned() ||
         checksum.get<std::uint64_t>() > std::numeric_limits<std::uint32_t>::max()) {
-        throw std::runtime_error("Invalid book checksum");
+        throw std::runtime_error("The order book checksum must be a 32-bit unsigned integer");
     }
 
+    // Read the original decimal text separately for the checksum.
     BookLevelSax sax;
 
     if (!json::sax_parse(message, &sax) ||
         (entry.contains("bids") && sax.bids.size() != entry.at("bids").size()) ||
         (entry.contains("asks") && sax.asks.size() != entry.at("asks").size())) {
-        throw std::runtime_error("Failed to parse book price levels");
+        throw std::runtime_error("Could not read the prices and quantities in the order book");
     }
 
     return BookMessage{message_type, symbol, std::move(sax.bids), std::move(sax.asks),

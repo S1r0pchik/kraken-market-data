@@ -39,7 +39,8 @@ std::ofstream open_capture_for_append(const std::filesystem::path& path) {
         auto input = open_capture(path);
         input.seekg(-1, std::ios::end);
         if (input.get() != '\n') {
-            throw std::runtime_error("Capture does not end at a line boundary: " + path.string());
+            throw std::runtime_error("Cannot append to the capture because its last line has no "
+                                     "line break: " + path.string());
         }
     }
     std::ofstream output(path, std::ios::binary | std::ios::app);
@@ -61,13 +62,13 @@ void live(std::ostream* capture) {
             client->subscribe_book(SYMBOL, OrderBook::DEPTH);
             return client;
         },
-        [&](const BookUpdate& tick, std::size_t received) {
-            if (tick.type == BookMessageType::Update && ++verified_updates % 100 == 0) {
+        [&](const BookUpdate& book_update, std::size_t received) {
+            if (book_update.type == BookMessageType::Update && ++verified_updates % 100 == 0) {
                 std::cerr << "Verified updates: " << verified_updates
                           << " | Received messages: " << received << '\n';
             }
-            if (tick.changed_quote) {
-                print_quote(*tick.changed_quote);
+            if (book_update.changed_quote) {
+                print_quote(*book_update.changed_quote);
             }
         },
         [&](const char* reason, std::chrono::milliseconds delay) {
@@ -90,14 +91,14 @@ void replay(std::istream& input) {
 
     while (auto entry = reader.next()) {
         try {
-            if (const auto tick = feed.process(*entry)) {
-                if (tick->type == BookMessageType::Snapshot) {
+            if (const auto book_update = feed.process(*entry)) {
+                if (book_update->type == BookMessageType::Snapshot) {
                     ++snapshots;
                 } else {
                     ++updates;
                 }
-                if (tick->changed_quote) {
-                    print_quote(*tick->changed_quote);
+                if (book_update->changed_quote) {
+                    print_quote(*book_update->changed_quote);
                 }
             }
         } catch (const FeedError& error) {
@@ -107,7 +108,7 @@ void replay(std::istream& input) {
     }
 
     if (snapshots == 0) {
-        throw std::runtime_error("Capture contains no verified snapshot");
+        throw std::runtime_error("Could not verify any order book snapshot in the capture");
     }
     std::cerr << "Snapshots: " << snapshots << " | Updates: " << updates
               << " | Rejected sessions: " << rejected << '\n';
@@ -115,19 +116,23 @@ void replay(std::istream& input) {
 
 std::size_t parse_passes(std::string_view text) {
     std::size_t passes = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), passes);
-    if (error != std::errc{} || end != text.data() + text.size() || passes == 0) {
-        throw std::runtime_error("Benchmark passes must be a positive integer");
+    const auto [next, error] = std::from_chars(text.data(), text.data() + text.size(), passes);
+    if (error != std::errc{} || next != text.data() + text.size() || passes == 0) {
+        throw std::runtime_error("Enter a whole number greater than zero for benchmark passes");
     }
     return passes;
 }
 
 void usage(std::ostream& output) {
     output << "Usage:\n"
-              "  kraken_test\n"
-              "  kraken_test --record FILE\n"
-              "  kraken_test --replay FILE\n"
-              "  kraken_test --benchmark FILE [PASSES]\n";
+              "  kraken_test                            Show live BTC/USD prices from Kraken.\n"
+              "  kraken_test --record FILE              Save messages while showing prices.\n"
+              "  kraken_test --replay FILE              Show prices from a saved recording.\n"
+              "  kraken_test --benchmark FILE [PASSES]  Measure processing speed.\n"
+              "  kraken_test --help                     Show this help.\n"
+              "\n"
+              "The benchmark runs "
+           << DEFAULT_BENCHMARK_PASSES << " passes unless you specify a different number.\n";
 }
 
 } // namespace

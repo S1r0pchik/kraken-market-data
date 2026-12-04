@@ -54,11 +54,11 @@ void run_live_feed(const std::string& symbol, const OpenConnection& open,
                 if (capture) {
                     record_frame(*capture, frame);
                 }
-                if (const auto tick = feed.process(frame)) {
+                if (const auto book_update = feed.process(frame)) {
                     if (!synced_at) {
                         synced_at = Clock::now();
                     }
-                    update(*tick, received);
+                    update(*book_update, received);
                 }
             }
         } catch (const ConnectionError& error) {

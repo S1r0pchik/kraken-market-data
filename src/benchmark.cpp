@@ -28,8 +28,8 @@ PassCounts run_pass(const std::vector<CaptureEntry>& entries, const std::string&
     PassCounts counts;
     for (const auto& entry : entries) {
         try {
-            if (const auto tick = replay.process(entry)) {
-                if (tick->type == BookMessageType::Snapshot) {
+            if (const auto book_update = replay.process(entry)) {
+                if (book_update->type == BookMessageType::Snapshot) {
                     ++counts.snapshots;
                 } else {
                     ++counts.updates;
@@ -53,16 +53,16 @@ std::vector<double> measure_latency(const std::vector<CaptureEntry>& entries,
         for (const auto& entry : entries) {
             try {
                 const auto start = Clock::now();
-                const auto tick = replay.process(entry);
+                const auto book_update = replay.process(entry);
                 const auto elapsed = Clock::now() - start;
-                if (tick) {
+                if (book_update) {
                     samples.push_back(Microseconds(elapsed).count());
                     if (samples.size() == MAX_SAMPLES) {
                         return samples;
                     }
                 }
             } catch (const FeedError&) {
-                // A failed session cannot produce a latency sample.
+                // Only time messages that pass verification.
             }
         }
     }
@@ -79,7 +79,7 @@ double percentile(const std::vector<double>& sorted, std::size_t percent) {
 void benchmark_capture(std::istream& input, const std::string& symbol, std::size_t passes,
                        std::ostream& output) {
     if (passes == 0) {
-        throw std::invalid_argument("Benchmark passes must be a positive integer");
+        throw std::invalid_argument("Enter a whole number greater than zero for benchmark passes");
     }
 
     CaptureReader reader(input);
@@ -90,7 +90,7 @@ void benchmark_capture(std::istream& input, const std::string& symbol, std::size
 
     const auto warmup = run_pass(entries, symbol);
     if (warmup.snapshots == 0) {
-        throw std::runtime_error("Capture contains no verified snapshot");
+        throw std::runtime_error("Could not verify any order book snapshot in the capture");
     }
 
     double verified = 0;

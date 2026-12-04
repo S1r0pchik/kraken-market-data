@@ -58,7 +58,7 @@ std::string expand_decimal(std::string value) {
 std::string normalize_decimal(const std::string& value) {
     std::string decimal = expand_decimal(value);
     std::string result;
-    bool skip_begin = true;
+    bool skipping_leading_zeros = true;
 
     for (char ch : decimal) {
         if (ch == '.') {
@@ -69,12 +69,12 @@ std::string normalize_decimal(const std::string& value) {
             throw std::runtime_error("Unsupported decimal: " + value);
         }
 
-        if (ch == '0' && skip_begin) {
+        if (ch == '0' && skipping_leading_zeros) {
             continue;
         }
 
         result += ch;
-        skip_begin = false;
+        skipping_leading_zeros = false;
     }
 
     return result.empty() ? "0" : result;
@@ -95,13 +95,11 @@ std::uint32_t calculate_book_crc32(const std::vector<PriceLevel>& bids,
     std::string input;
 
     for (std::size_t i = 0; i < std::min(CHECKSUM_DEPTH, asks.size()); ++i) {
-
         input += normalize_decimal(asks[i].price_text);
         input += normalize_decimal(asks[i].qty_text);
     }
 
     for (std::size_t i = 0; i < std::min(CHECKSUM_DEPTH, bids.size()); ++i) {
-
         input += normalize_decimal(bids[i].price_text);
         input += normalize_decimal(bids[i].qty_text);
     }
@@ -120,7 +118,7 @@ void KrakenBookChecksum::verify(const OrderBook& book, std::uint32_t expected) {
     const auto actual = calculate(book.bids(), book.asks());
 
     if (actual != expected) {
-        throw std::runtime_error("CRC32 mismatch! Expected: " + std::to_string(expected) +
-                                 ", actual: " + std::to_string(actual));
+        throw std::runtime_error("CRC32 mismatch. Kraken sent " + std::to_string(expected) +
+                                 ". The local order book checksum is " + std::to_string(actual));
     }
 }

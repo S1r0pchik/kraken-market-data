@@ -90,7 +90,7 @@ void OrderBook::update_ask(const PriceLevel& level) {
 void OrderBook::apply_update(const std::vector<PriceLevel>& bid_updates,
                              const std::vector<PriceLevel>& ask_updates) {
     if (!initialized_) {
-        throw std::runtime_error("Update before snapshot");
+        throw std::runtime_error("The order book needs a snapshot before it can apply an update");
     }
 
     for (const auto& level : bid_updates) {
@@ -107,14 +107,14 @@ void OrderBook::apply_update(const std::vector<PriceLevel>& bid_updates,
 
 double OrderBook::best_bid() const {
     if (bids_.empty()) {
-        throw std::runtime_error("Bids empty");
+        throw std::runtime_error("The order book has no buy orders");
     }
     return bids_.front().price;
 }
 
 double OrderBook::best_ask() const {
     if (asks_.empty()) {
-        throw std::runtime_error("Asks empty");
+        throw std::runtime_error("The order book has no sell orders");
     }
     return asks_.front().price;
 }
@@ -134,22 +134,22 @@ void OrderBook::trim() {
 
 void OrderBook::validate() const {
     if (bids_.empty() || asks_.empty()) {
-        throw std::runtime_error("Empty order book");
+        throw std::runtime_error("The order book must have both buy and sell orders");
     }
 
     for (std::size_t i = 1; i < bids_.size(); ++i) {
         if (bids_[i - 1].price <= bids_[i].price) {
-            throw std::runtime_error("Bids not sorted");
+            throw std::runtime_error("Buy prices must decrease at each level");
         }
     }
 
     for (std::size_t i = 1; i < asks_.size(); ++i) {
         if (asks_[i - 1].price >= asks_[i].price) {
-            throw std::runtime_error("Asks not sorted");
+            throw std::runtime_error("Sell prices must increase at each level");
         }
     }
 
     if (bids_.front().price >= asks_.front().price) {
-        throw std::runtime_error("Invalid bid/ask spread");
+        throw std::runtime_error("The best buy price must be below the best sell price");
     }
 }

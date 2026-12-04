@@ -96,10 +96,10 @@ void KrakenWebSocketClient::connect() {
     ws.next_layer().set_verify_mode(net::ssl::verify_peer);
     ws.next_layer().set_verify_callback(net::ssl::host_name_verification(host_));
     if (SSL_set_tlsext_host_name(ws.next_layer().native_handle(), host_.c_str()) != 1) {
-        throw ConnectionError("Failed to set TLS SNI");
+        throw ConnectionError("Could not set the server name for TLS");
     }
 
-    impl_->run("TCP connect", OPERATION_TIMEOUT, [&](auto done) {
+    impl_->run("TCP connection", OPERATION_TIMEOUT, [&](auto done) {
         net::async_connect(ws.next_layer().next_layer(), endpoints, done);
     });
     impl_->run("TLS handshake", OPERATION_TIMEOUT, [&](auto done) {

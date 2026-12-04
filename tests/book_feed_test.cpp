@@ -33,9 +33,9 @@ constexpr auto SNAPSHOT_AT_102 = R"({
     }]
 })";
 
-constexpr auto BAD_UPDATE = R"({
+constexpr auto UPDATE_WITH_WRONG_CHECKSUM = R"({
     "channel":"book","type":"update","data":[{
-        "symbol":"BTC/USD","bids":[{"price":101,"qty":3}],"checksum":0
+        "symbol":"BTC/USD","bids":[{"price":100,"qty":3}],"checksum":0
     }]
 })";
 
@@ -48,7 +48,7 @@ TEST(BookFeedTest, WaitsForVerifiedSnapshotAndDropsBookOnChecksumMismatch) {
     EXPECT_EQ(first->type, BookMessageType::Snapshot);
     EXPECT_EQ(first->changed_quote, (Quote{100.0, 101.0}));
 
-    EXPECT_THROW(feed.process(BAD_UPDATE), FeedError);
+    EXPECT_THROW(feed.process(UPDATE_WITH_WRONG_CHECKSUM), FeedError);
     EXPECT_FALSE(feed.process(UPDATE));
 
     const auto fresh = feed.process(SNAPSHOT_AT_102);
@@ -103,7 +103,7 @@ TEST(BookFeedTest, RejectsMalformedLevelEvenWithMatchingChecksum) {
     EXPECT_TRUE(feed.process(SNAPSHOT));
 }
 
-TEST(CaptureTest, PreservesExactFrameAcrossRoundTrip) {
+TEST(CaptureTest, ReadsBackTheOriginalMessage) {
     const std::string raw = "{\n  \"price\": 100.0100, \"qty\": 1.2300e-4\n}";
     std::stringstream capture;
     record_session(capture);
@@ -138,7 +138,7 @@ TEST(CaptureTest, ReportsMalformedCaptureLine) {
 TEST(CaptureTest, ResumesOnlyAtNextRecordedSessionAfterBadFrame) {
     ReplayFeed replay("BTC/USD");
     ASSERT_TRUE(replay.process({1, SNAPSHOT}));
-    EXPECT_THROW(replay.process({2, BAD_UPDATE}), FeedError);
+    EXPECT_THROW(replay.process({2, UPDATE_WITH_WRONG_CHECKSUM}), FeedError);
     EXPECT_FALSE(replay.process({3, SNAPSHOT_AT_102}));
     EXPECT_FALSE(replay.process({4, std::nullopt}));
     EXPECT_FALSE(replay.process({5, UPDATE}));
@@ -166,10 +166,10 @@ class ScriptedConnection final : public LiveConnection {
     std::size_t next_ = 0;
 };
 
-TEST(LiveFeedTest, ReconnectsAfterDisconnectAndCorruptionAndRecordsMatchingReplay) {
+TEST(LiveFeedTest, ReconnectsAndRecordsTheSameQuotesForReplay) {
     const std::vector<std::vector<std::string>> sessions{
         {SNAPSHOT, UPDATE},
-        {UPDATE, SNAPSHOT_AT_102, BAD_UPDATE, SNAPSHOT},
+        {UPDATE, SNAPSHOT_AT_102, UPDATE_WITH_WRONG_CHECKSUM, SNAPSHOT},
         {UPDATE, SNAPSHOT},
     };
     std::size_t opened = 0;
@@ -206,11 +206,11 @@ TEST(LiveFeedTest, ReconnectsAfterDisconnectAndCorruptionAndRecordsMatchingRepla
     CaptureReader reader(capture);
     ReplayFeed replay("BTC/USD");
     std::vector<Quote> replay_quotes;
-    std::size_t reconnects = 0;
+    std::size_t recorded_sessions = 0;
     std::size_t rejected = 0;
     while (const auto entry = reader.next()) {
         if (!entry->frame) {
-            ++reconnects;
+            ++recorded_sessions;
         }
         try {
             if (const auto tick = replay.process(*entry); tick && tick->changed_quote) {
@@ -221,7 +221,7 @@ TEST(LiveFeedTest, ReconnectsAfterDisconnectAndCorruptionAndRecordsMatchingRepla
         }
     }
 
-    EXPECT_EQ(reconnects, 3U);
+    EXPECT_EQ(recorded_sessions, 3U);
     EXPECT_EQ(rejected, 1U);
     EXPECT_EQ(replay_quotes, live_quotes);
 }

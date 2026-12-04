@@ -18,7 +18,8 @@ std::optional<BookUpdate> BookFeed::process(const std::string& frame) {
             return std::nullopt;
         }
         if (message->symbol != symbol_) {
-            throw std::runtime_error("Unexpected book symbol: " + message->symbol);
+            throw std::runtime_error("Expected order book data for " + symbol_ + ". Kraken sent " +
+                                     message->symbol);
         }
 
         if (message->type == BookMessageType::Snapshot) {
